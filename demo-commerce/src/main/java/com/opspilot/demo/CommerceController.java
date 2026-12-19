@@ -4,6 +4,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,12 +19,15 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 public class CommerceController {
+    private static final int STORAGE_CELL_COUNT = 6;
+
     private final TelemetryService telemetry;
     private final long demoDelayMs;
     private final long timeoutThresholdMs;
     private final AtomicBoolean dbFailure = new AtomicBoolean();
     private final AtomicBoolean paymentFailure = new AtomicBoolean();
-    private final AtomicBoolean storageDegraded = new AtomicBoolean();
+    // A count models remaining healthy capacity without creating six fake service instances.
+    private final AtomicInteger unhealthyStorageCells = new AtomicInteger();
     private final Map<String, Map<String, Object>> orders = new ConcurrentHashMap<>();
 
     /** Spring injects the telemetry sender and runtime-configured simulation thresholds. */
@@ -42,14 +46,27 @@ public class CommerceController {
         return Map.of("status", "UP", "service", "demo-commerce");
     }
 
-    /** Creates an in-memory order unless one of the simulated storage failures is active. */
+    /** Creates an in-memory order unless all simulated storage cells are unhealthy. */
     @PostMapping("/api/orders")
     public ResponseEntity<?> createOrder() {
         String id = UUID.randomUUID().toString();
         String trace = UUID.randomUUID().toString();
 
-        if (storageDegraded.get()) {
-            return storageUnavailable(trace, "orders-api");
+        int unhealthyCells = unhealthyStorageCells.get();
+        if (unhealthyCells == STORAGE_CELL_COUNT) {
+            return storageUnavailable(trace, "unsafe-global-rollout");
+        }
+        if (unhealthyCells > 0) {
+            telemetry.emit(
+                    "WARN",
+                    "Order served with reduced storage capacity",
+                    trace,
+                    "safe-progressive-rollout",
+                    null,
+                    Map.of(
+                            "unhealthy_cells", unhealthyCells,
+                            "healthy_cells", STORAGE_CELL_COUNT - unhealthyCells,
+                            "simulated", true));
         }
         if (dbFailure.get()) {
             return dbTimeout(trace);
@@ -176,99 +193,103 @@ public class CommerceController {
         return ResponseEntity.ok(Map.of("status", "OK"));
     }
 
-    /**
-     * Activates shared-storage degradation and emits mixed outcomes across labeled app components.
-     * The component labels are telemetry only; they are not separate deployed services.
-     */
-    @PostMapping("/demo/scenarios/storage-degradation")
-    public ResponseEntity<?> storageDegradation() {
-        storageDegraded.set(true);
-        String scenario = "shared-storage-degradation";
-        String[] components = {
-            "orders-api", "inventory-api", "checkout-api",
-            "orders-api", "inventory-api", "checkout-api"
-        };
-        long warningLatencyMs = Math.max(1, timeoutThresholdMs * 9 / 10);
-        long[] latencyMs = {
-            warningLatencyMs,
-            timeoutThresholdMs + 450,
-            timeoutThresholdMs + 1300,
-            260,
-            timeoutThresholdMs + 750,
-            timeoutThresholdMs + 1100
-        };
+    /** Updates every simulated storage cell at once, with no health gate between cells. */
+    @PostMapping("/demo/scenarios/unsafe-global-rollout")
+    public ResponseEntity<?> unsafeGlobalRollout() {
+        return runStorageRollout("unsafe-global-rollout", false);
+    }
 
-        for (int operation = 0; operation < components.length; operation++) {
+    /** Updates one canary cell, checks health, and stops when its health checks fail. */
+    @PostMapping("/demo/scenarios/safe-progressive-rollout")
+    public ResponseEntity<?> safeProgressiveRollout() {
+        return runStorageRollout("safe-progressive-rollout", true);
+    }
+
+    private ResponseEntity<?> runStorageRollout(String scenario, boolean progressive) {
+        int cellsToUpdate = progressive ? 1 : STORAGE_CELL_COUNT;
+        int failedCells = 0;
+
+        for (int cell = 1; cell <= cellsToUpdate; cell++) {
             String trace = UUID.randomUUID().toString();
-            Map<String, Object> attributes =
-                    Map.of(
-                            "dependency", "shared-storage",
-                            "component", components[operation],
-                            "operation", operation + 1,
-                            "latency_ms", latencyMs[operation],
-                            "simulated", true);
 
-            if (latencyMs[operation] > timeoutThresholdMs) {
+            // Two failed health checks make the synthetic defect observable to the incident rule.
+            for (int check = 1; check <= 2; check++) {
                 telemetry.emit(
                         "ERROR",
-                        "Shared storage request failed or exceeded its timeout",
+                        "Storage agent failed its post-update health check",
                         trace,
                         scenario,
-                        "StorageDependencyException",
-                        attributes);
-            } else if (latencyMs[operation] > timeoutThresholdMs * 3 / 4) {
+                        "StorageAgentException",
+                        Map.of(
+                                "rollout_strategy", progressive ? "progressive" : "global",
+                                "storage_cell", cell,
+                                "health_check", check,
+                                "simulated", true));
+            }
+            failedCells++;
+
+            if (progressive) {
                 telemetry.emit(
                         "WARN",
-                        "Shared storage request completed with elevated latency",
+                        "Rollout halted after canary health checks failed",
                         trace,
                         scenario,
                         null,
-                        attributes);
-            } else {
-                telemetry.emit(
-                        "INFO",
-                        "Shared storage request completed",
-                        trace,
-                        scenario,
-                        null,
-                        attributes);
+                        Map.of(
+                                "rollout_strategy", "progressive",
+                                "updated_cells", cell,
+                                "remaining_cells", STORAGE_CELL_COUNT - cell,
+                                "simulated", true));
+                break;
             }
         }
 
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                .body(
-                        Map.of(
-                                "error", "Shared storage dependency is degraded",
-                                "mode", "intermittent failures and elevated latency",
-                                "simulated", true));
+        unhealthyStorageCells.set(failedCells);
+        int healthyCells = STORAGE_CELL_COUNT - failedCells;
+        if (healthyCells == 0) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(
+                            Map.of(
+                                    "rollout_status", "completed_with_outage",
+                                    "affected_cells", failedCells,
+                                    "healthy_cells", healthyCells,
+                                    "simulated", true));
+        }
+
+        return ResponseEntity.ok(
+                Map.of(
+                        "rollout_status", "halted_after_canary_failure",
+                        "affected_cells", failedCells,
+                        "healthy_cells", healthyCells,
+                        "simulated", true));
     }
 
-    /** Applies the active storage failure to a real demo order request. */
-    private ResponseEntity<?> storageUnavailable(String trace, String component) {
+    /** Returns an order failure only when the simulated rollout leaves no healthy storage cells. */
+    private ResponseEntity<?> storageUnavailable(String trace, String scenario) {
         telemetry.emit(
                 "ERROR",
-                "Order request failed because shared storage is degraded",
+                "Order request failed because all storage cells are unhealthy",
                 trace,
-                "shared-storage-degradation",
-                "StorageDependencyException",
-                Map.of("dependency", "shared-storage", "component", component, "simulated", true));
+                scenario,
+                "StorageAgentException",
+                Map.of("healthy_cells", 0, "simulated", true));
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(
                         Map.of(
-                                "error", "Order storage unavailable",
+                                "error", "All storage cells unavailable",
                                 "trace_id", trace,
                                 "simulated", true));
     }
 
-    /** Restores simulated order behavior while preserving logs for later investigation. */
+    /** Restores all simulated cells while preserving logs for later investigation. */
     @PostMapping("/demo/scenarios/storage-recovered")
     public Map<String, String> storageRecovered() {
-        storageDegraded.set(false);
+        unhealthyStorageCells.set(0);
         telemetry.emit(
                 "INFO",
                 "Shared storage dependency restored in simulation",
                 UUID.randomUUID().toString(),
-                "shared-storage-degradation",
+                "storage-recovery",
                 null,
                 Map.of("dependency", "shared-storage", "simulated", true));
         return Map.of(
@@ -281,7 +302,7 @@ public class CommerceController {
     public Map<String, String> reset() {
         dbFailure.set(false);
         paymentFailure.set(false);
-        storageDegraded.set(false);
+        unhealthyStorageCells.set(0);
         return Map.of("status", "reset");
     }
 }

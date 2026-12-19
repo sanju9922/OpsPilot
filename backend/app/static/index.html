@@ -142,16 +142,19 @@
           <span id="msg" class="muted"></span>
         </div>
         <p class="muted">
-          The shared-storage scenario is inspired by public cloud outage symptoms.
-          It is a local simulation; it does not connect to Azure or reproduce
-          provider internals.
+          Compare a global update with a canary rollout guarded by health checks.
+          This is a local simulation; it does not connect to Azure or reproduce
+          provider infrastructure.
         </p>
-        <button onclick="trigger('storage-degradation')">
-          Trigger shared storage degradation
+        <button onclick="trigger('unsafe-global-rollout')">
+          Unsafe: update all six cells
         </button>
-        <button onclick="trigger('order-attempt')">Try order during degradation</button>
-        <button onclick="trigger('storage-recovered')">Restore simulated storage</button>
-        <button onclick="trigger('order-attempt')">Try order after recovery</button>
+        <button onclick="trigger('order-attempt')">Try order after global update</button>
+        <button onclick="trigger('safe-progressive-rollout')">
+          Safer: canary with health gate
+        </button>
+        <button onclick="trigger('order-attempt')">Try order after canary</button>
+        <button onclick="trigger('storage-recovered')">Restore all cells</button>
         <button onclick="trigger('database-timeout')">Trigger database timeout</button>
         <button onclick="trigger('payment-failure')">Trigger payment failure</button>
         <button onclick="trigger('downstream-slow')">Trigger downstream latency</button>
@@ -308,7 +311,7 @@
         try {
           const result = await api(`/api/v1/demo/${scenario}`, { method: "POST" });
           message.textContent =
-            `${scenario}: DemoCommerce returned HTTP ${result.status_code}`;
+            `${scenario}: HTTP ${result.status_code} — ${JSON.stringify(result.response)}`;
           setTimeout(load, 700);
         } catch (error) {
           message.textContent = error.message;

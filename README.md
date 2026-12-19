@@ -9,9 +9,9 @@ DemoCommerce is a small simulated commerce application, not a production service
 - **Database timeout** sets an in-memory failure flag and emits three `ERROR` events for a simulated connection-acquisition timeout. It returns HTTP 503. While the flag is set, later order creation also fails. Reset clears the flag.
 - **Payment failure** sets a flag, emits two payment-processing `ERROR` events, and returns HTTP 500. Reset clears the flag.
 - **Downstream slow** emits a warning, waits for the configured delay, then emits two timeout `ERROR` events and returns HTTP 504 when the delay exceeds the configured threshold.
-- **Shared storage degradation** is an Azure-outage-inspired local simulation. It emits a mix of successful and slow/failed operations for labeled `orders-api`, `inventory-api`, and `checkout-api` components, all dependent on a simulated shared-storage service. The errors share a scenario and exception type so OpsPilot groups them into an incident. While degradation is active, new order requests fail. **Restore simulated storage** clears the failure flag and emits a recovery event; it leaves the logs and incident available for review.
+- **Storage rollout comparison** simulates a bad storage-agent update. The unsafe strategy updates all six cells and makes orders unavailable. The safer strategy updates one canary cell, sees two failed health checks, and stops; the other five cells remain healthy and orders continue.
 
-The shared-storage scenario represents application-level symptoms such as intermittent dependency failures and increased latency. It does not connect to Azure, implement cloud storage, reproduce Azure's Host Agent behavior, or model a real multi-region outage. It is useful for demonstrating how application telemetry can surface dependency symptoms, not for claiming OpsPilot would have prevented or detected the real Azure incident earlier.
+This is a deployment-control simulation, not a cloud integration. The six storage cells are a counter in one demo process, not six real services. It demonstrates how a canary and health gate can reduce blast radius; it does not prove this control would have prevented the real Azure incident.
 
 These routes simulate runtime incidents; OpsPilot is **not** analyzing source code or using a static analyzer to decide that an issue exists. The backend decides an incident exists from ingested log data: by default, when at least two `ERROR` events match the same service, scenario, and exception type within a rolling ten-minute window. The threshold and window can be configured with `OPSPILOT_ERROR_THRESHOLD` and `OPSPILOT_INCIDENT_WINDOW_MINUTES`. Repeated events update one incident record rather than creating a separate incident for each event. Trace IDs are retained to connect related events.
 
@@ -33,36 +33,36 @@ See [architecture](docs/ARCHITECTURE.md), [agent workflow](docs/AGENT_WORKFLOW.m
 
 For a full file-by-file explanation, start with the [backend code guide](backend/README.md) and [DemoCommerce code guide](demo-commerce/README.md). The [project and code walkthrough](docs/CODE_WALKTHROUGH.md) covers vocabulary, the end-to-end story, design rationale, limitations, and common project questions.
 
-## Shared-storage outage-inspired demo
+## Engineering decision demo: staged rollout and health gate
 
 ### The Microsoft outage that inspired the scenario
 
-Microsoft's preliminary review describes an Azure Storage incident that began on **December 13, 2026** and was fully mitigated by **December 14**. A latent defect in the per-server Host Agent was triggered by an authorized internal security scan. When the agent stopped, the platform took affected servers offline as a data-protection measure, so some storage requests failed or became unavailable. Dependent Azure services were also affected. Microsoft reported no data durability risk. Its response included pausing deployments, validating a recovery procedure on a small set of servers, and then restoring affected servers in controlled batches. See [Microsoft's preliminary incident review](https://azure.status.microsoft/en-us/status/history/?trackingId=YG6T-SK8) for its timeline, impact, findings, and remediation actions.
+Microsoft's preliminary review describes an Azure Storage incident beginning on **December 13, 2026**. An authorized security scan triggered a latent defect in the server Host Agent. When the agent stopped, affected servers were taken offline to protect customer data. Storage requests failed and dependent services were affected. Microsoft reported no data durability risk. The review says Microsoft plans to roll out future scans progressively and follow safe deployment practices. See [Microsoft's preliminary incident review](https://azure.status.microsoft/en-us/status/history/?trackingId=YG6T-SK8).
 
-The outage is the **inspiration and context**, not something OpsPilot ingests or reproduces. This project includes a local scenario for similar application-level symptoms: a shared dependency becomes slow or unavailable, and dependent operations emit errors. The demo does not connect to Azure or reproduce its Host Agent, security scan, storage clusters, regions, or recovery process.
+The engineering decision to demonstrate is: **don't apply a risky change everywhere at once; apply it to a small canary, check health, and stop automatically when checks fail.** The demo models this decision. It does not connect to Azure, reproduce the Host Agent defect, or claim certainty about the counterfactual.
 
 ### How the project relates to that outage
 
 | Microsoft incident | OpsPilot demonstration |
 |---|---|
-| A storage infrastructure component stopped serving some requests. | DemoCommerce emits synthetic storage-operation events with latency, success, and failure outcomes. |
-| Other services depending on the affected storage saw impact. | Events are labeled with simulated `orders-api`, `inventory-api`, and `checkout-api` components. These are attributes in one demo service, not three deployed services. |
-| Microsoft monitoring raised alerts and responders used a validated recovery procedure. | OpsPilot groups repeated application errors and gathers logs for investigation. It does not page responders or perform infrastructure recovery. |
-| Microsoft paused deployments, then restored servers in controlled batches. | The dashboard's recovery control clears a local in-memory failure flag. It does not perform a cloud recovery or close the stored incident. |
+| A risky internal scan triggered a Host Agent defect that affected some storage servers. | A synthetic bad update makes a storage cell fail its health check. |
+| The impact spread to services depending on affected storage. | The unsafe demo updates all six cells; the safe demo updates one canary and halts when its health checks fail. |
+| Microsoft's review describes progressive rollout of future scans using safe deployment practices. | The demo shows the outcome of a canary gate: one simulated cell affected, five still healthy, order requests still succeeding. |
 
-The demo demonstrates how application-level telemetry can help identify and investigate symptoms. It does **not** prove that OpsPilot would have detected the real Azure incident earlier or prevented it. The incident report says Microsoft's own monitoring alerted five minutes after reported customer impact began; OpsPilot only sees events that an application emits and successfully forwards.
+The safe path prevents a **system-wide outage in this simulation** by halting after the canary fails. In a real system, a canary only reduces risk if the failure is observable in the canary and the rollout gate responds before broader deployment. This is a plausible preventive control, not proof it would have prevented the Azure incident.
 
 ### Run the demonstration
 
 To showcase the flow:
 
 1. Choose **Reset all scenarios**.
-2. Choose **Trigger shared storage degradation**. DemoCommerce emits six synthetic storage operations across `orders-api`, `inventory-api`, and `checkout-api` component labels. At default settings, they generate one warning, one success, and four errors.
-3. Choose **Try order during degradation**. The active in-memory failure flag makes the order request return 503 and emits another related error.
-4. Refresh the incidents and investigate the shared-storage incident. Expand tool steps to review log evidence, component labels, latencies, and trace IDs.
-5. Choose **Restore simulated storage**, then **Try order after recovery**. The order succeeds again; the earlier events and incident remain available for review.
+2. Choose **Unsafe: update all six cells**. All six simulated storage cells fail their health checks; the action returns HTTP 503.
+3. Choose **Try order after global update**. With no healthy cells left, order creation also returns 503.
+4. Choose **Reset all scenarios** to restore a clean starting point.
+5. Choose **Safer: canary with health gate**. One cell fails two health checks, the rollout halts, and the response reports one affected cell and five healthy cells.
+6. Choose **Try order after canary**. The order succeeds using the remaining simulated capacity. Investigate the incident to see the failed canary checks and rollout-halted warning.
 
-The three component names are labels in synthetic telemetry, not separate running services. The scenario demonstrates application-level symptom detection and investigation; it does not prove OpsPilot would have prevented or detected the real Azure incident earlier.
+The number six represents a simple pool of equivalent storage cells. The shared `AtomicInteger` records how many are unhealthy. No cloud services or actual rollouts are created.
 
 Prerequisites: Docker Compose, or Java 17+, Maven, and Python 3.11+ for separate runs. Python 3.13 works with the included dependencies.
 
@@ -72,7 +72,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open http://localhost:8000 and follow the shared-storage demo sequence above. Events are forwarded asynchronously, so wait briefly before refreshing the incident and log lists. Demo routes are local simulation controls.
+Open http://localhost:8000 and follow the staged-rollout comparison above. Events are forwarded asynchronously, so wait briefly before refreshing the incident and log lists. Demo routes are local simulation controls.
 
 For independent processes, install `backend/requirements.txt`, run `uvicorn app.main:app --app-dir backend --port 8000` with `OPSPILOT_INGESTION_API_KEY`, then in `demo-commerce` run `mvn spring-boot:run` with the same API key and `OPSPILOT_INGESTION_URL=http://localhost:8000/api/v1/logs`.
 

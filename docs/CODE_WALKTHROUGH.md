@@ -57,13 +57,11 @@ Take the database-timeout demo:
 
 The scenario's HTTP 503 response is the simulated business failure. The incident is a separate backend record created from the received error events. If event forwarding fails, the demo response can still happen while OpsPilot misses some or all of the events; forwarding is best effort.
 
-## 4. Recent Microsoft outage and its relationship to OpsPilot
+## 4. Microsoft outage and the engineering decision
 
-Microsoft's [preliminary incident review for Azure Storage](https://azure.status.microsoft/en-us/status/history/?trackingId=YG6T-SK8) describes an incident that began on December 13, 2026, and was fully mitigated on December 14. Microsoft reported that an authorized internal security scan triggered a latent defect in the server Host Agent. When the agent stopped, affected servers were taken offline to protect customer data, which made some storage requests fail or become unavailable. Dependent Azure services were also affected; Microsoft reported no data durability risk.
+Microsoft's [preliminary Azure Storage incident review](https://azure.status.microsoft/en-us/status/history/?trackingId=YG6T-SK8) says an authorized security scan triggered a latent Host Agent defect. Affected servers stopped serving storage requests, and dependent services were impacted. Microsoft's planned follow-up includes rolling future scans out progressively using safe deployment practices.
 
-Microsoft's response included pausing deployments, validating a recovery procedure on a small set of servers, and restoring affected servers in controlled batches. The review also describes progressive rollout of future scans, improved recovery automation, and a permanent Host Agent fix as follow-up actions.
-
-OpsPilot uses the incident as context for a **synthetic application-level scenario**. DemoCommerce emits storage latency and error events for labeled application components. OpsPilot groups repeated errors and retrieves evidence. The project does not model the Host Agent defect, security scan, Azure regions or storage clusters, Microsoft's alerting, or its recovery procedure. The review says Microsoft's monitoring raised its first storage alert five minutes after reported customer impact began. This demo cannot claim earlier detection: OpsPilot only sees application events after they are emitted and successfully forwarded.
+The lesson this demo showcases is **how to limit blast radius**: update one canary cell, check its health, and stop the rollout if those checks fail. The unsafe demo path updates every cell at once; the safe path detects failure on one cell and leaves five healthy. This shows a credible preventive control. It does not prove that this exact control would certainly have prevented the Azure outage.
 
 ## 5. Why the project is split this way
 
@@ -88,7 +86,7 @@ OpsPilot uses the incident as context for a **synthetic application-level scenar
 - `@RestController` means methods map HTTP requests to Java methods and return response data as JSON.
 - The controller receives `TelemetryService` through its constructor. This is constructor dependency injection: Spring supplies the service, which keeps telemetry logic out of endpoint methods.
 - `demoDelayMs` and `timeoutThresholdMs` come from application configuration, with defaults of 1200 ms and 1000 ms.
-- The three `AtomicBoolean` fields hold scenario flags in memory. Atomic booleans make reads and writes safe across request threads. They are not durable state and reset on process restart.
+- The `AtomicBoolean` fields hold the simple database/payment scenario flags in memory. `AtomicInteger unhealthyStorageCells` counts simulated unhealthy storage capacity: it is enough to compare the all-cell outage with the one-cell canary without building fake service objects. These values are thread-safe but not durable and reset on process restart.
 - `orders` is a concurrent in-memory map. It is a simple demo store, not a database.
 - `GET /api/health` returns a small health response for DemoCommerce.
 - `POST /api/orders` creates an order ID and trace ID. If the database-failure flag is set, it emits the database timeout errors and returns 503. Otherwise it puts a small order record in memory, emits an `INFO` event, and returns the order.
@@ -98,8 +96,9 @@ OpsPilot uses the incident as context for a **synthetic application-level scenar
 - `POST /demo/scenarios/database-timeout` sets the database failure flag and immediately invokes the timeout behavior.
 - `POST /demo/scenarios/payment-failure` sets the payment flag and invokes the payment endpoint behavior.
 - `POST /demo/scenarios/downstream-slow` emits a warning, sleeps for the configured delay (capped at three seconds), then compares delay to threshold. If the delay is too long, it emits two timeout errors and returns 504; otherwise it returns success.
-- `POST /demo/scenarios/storage-degradation` activates the simulated shared-storage failure and emits six sample operations across component labels. Operations over the configured timeout threshold emit `StorageDependencyException` errors; faster operations emit success events. Since the error records share service, scenario, and exception fields, the existing deterministic detector groups them into an incident.
-- While storage degradation is active, `POST /api/orders` returns 503 and emits another matching error. `POST /demo/scenarios/storage-recovered` clears the flag and emits an informational recovery event. It does not close the historical incident; this MVP has no incident resolution lifecycle.
+- `POST /demo/scenarios/unsafe-global-rollout` simulates applying the bad update to all six cells. Each cell gets two failed health checks. The shared `unsafe-global-rollout` scenario and `StorageAgentException` values let the existing backend rule group those checks into an incident.
+- `POST /demo/scenarios/safe-progressive-rollout` updates one canary, records two failed checks, emits a rollout-halted warning, and leaves five cells healthy. `POST /api/orders` therefore still succeeds with a reduced-capacity warning.
+- When all six cells are unhealthy, `POST /api/orders` returns 503. `POST /demo/scenarios/storage-recovered` sets the unhealthy count to zero. Logs remain available; the MVP does not close incidents.
 - `POST /demo/scenarios/reset` clears the flags. It does not delete backend logs, incidents, or stored order data.
 
 **Design reason:** the demo uses controlled failures instead of relying on unpredictable external outages. It can reliably demonstrate telemetry and incident grouping. The tradeoff is that it models a failure; it does not prove behavior against a real database or payment provider.

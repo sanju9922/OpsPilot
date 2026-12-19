@@ -22,9 +22,13 @@ class RuleBasedProvider(LLMProvider):
             "database-timeout": "Database connection acquisition timed out",
             "payment-failure": "Payment processing failed",
             "downstream-slow": "Downstream dependency exceeded its latency threshold",
-            "shared-storage-degradation": (
-                "Shared storage dependency is intermittently unavailable "
-                "or exceeding its latency threshold"
+            "unsafe-global-rollout": (
+                "The simulated storage-agent defect affected every cell "
+                "after the global rollout"
+            ),
+            "safe-progressive-rollout": (
+                "Canary health checks found the storage-agent failure and "
+                "the rollout was halted"
             ),
         }.get(scenario, f"Repeated {incident['exception_type']} errors were observed")
         ids = [e["id"] for e in evidence if e["severity"] == "ERROR"]

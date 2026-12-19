@@ -107,7 +107,7 @@ This file combines HTML structure, CSS styling, and browser JavaScript. The page
 - `esc()` HTML-escapes interpolated strings before inserting API data into the page, reducing markup/script injection risk in the rendered content.
 - `evidenceItems()` normalizes evidence values so the renderer can handle arrays and single values.
 
-The storage scenario's message explicitly says it is local and does not connect to Azure. Dashboard and demo routes are unauthenticated, so keep this demonstration local unless access controls are added.
+The rollout controls are local simulations and do not connect to Azure. Dashboard and demo routes are unauthenticated, so keep this demonstration local unless access controls are added.
 
 ### `app/__init__.py` — package marker
 
@@ -125,11 +125,11 @@ FastAPI provides HTTP routes and validation integration; Uvicorn runs the API; p
 
 The image starts from Python 3.13 slim, installs the requirements, copies the app, sets a default database path, exposes port 8000, and runs Uvicorn bound to `0.0.0.0` so other containers can reach it. Docker Compose mounts persistent storage at `/data`.
 
-## Shared-storage demo: what is actually simulated?
+## Rollout decision: what is actually simulated?
 
-`storage-degradation` emits six synthetic events with operation latency fields. At the default one-second threshold, the latencies result in one warning, one success, and four errors. The errors use `shared-storage-degradation` and `StorageDependencyException`, so the existing incident rule groups them. The `component` attribute labels order/inventory/checkout activity; those are not separate servers or independently deployed services. The state flag makes later order creation return 503 until the recovery action clears it. Recovery emits an `INFO` event but does not close the historical incident.
+The unsafe route marks all six simulated storage cells unhealthy and emits two failed health checks per cell. Orders then return 503. The progressive route updates one canary, emits two failed checks, and halts; five cells remain healthy and orders keep working. An integer count represents capacity, so the demo does not create six fake services. OpsPilot groups each route's failed checks into an incident.
 
-This illustrates application-level symptoms inspired by a public cloud incident. It does not reproduce cloud host agents, regions, storage replication, or Azure's recovery process, and does not show that OpsPilot would have detected the real provider incident earlier.
+This illustrates a preventive engineering control: a canary plus a health gate reduces blast radius. It is a counterfactual teaching simulation, not proof that the same decision would certainly have prevented the real Azure incident.
 
 ## Run
 
@@ -139,4 +139,4 @@ From the repository root, configure `.env` from `.env.example`, set a private no
 docker compose up --build
 ```
 
-Open `http://localhost:8000`, reset scenarios, trigger shared storage degradation, try an order while degraded, investigate, restore the simulation, and try an order again. See the root [README](../README.md) for the full demo sequence and the [project/code walkthrough](../docs/CODE_WALKTHROUGH.md) for the architecture, terminology, and explanation of the end-to-end flow.
+Open `http://localhost:8000` and compare the unsafe global rollout with the canary health gate. Reset between runs, try an order after each, then investigate the failed health checks. See the root [README](../README.md) for the full demo sequence and the [project/code walkthrough](../docs/CODE_WALKTHROUGH.md) for the architecture and terminology.

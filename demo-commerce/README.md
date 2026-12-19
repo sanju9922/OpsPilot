@@ -33,7 +33,7 @@ Spring injects `TelemetryService` through the constructor. Constructor injection
 **Normal routes**
 
 - `GET /api/health` returns a basic health status.
-- `POST /api/orders` creates an order and trace ID. If shared storage is degraded, it emits a storage-dependency error and returns 503. If the separate database-timeout scenario is active, it emits three connection timeout errors and returns 503. Otherwise, it stores a small order in memory, emits an `INFO` event, and returns the order.
+- `POST /api/orders` creates an order and trace ID. If all simulated storage cells are unhealthy after a global rollout, it emits an error and returns 503. If only the canary cell is unhealthy, it emits a warning and serves the order using remaining capacity. The separate database-timeout scenario also returns 503. Otherwise, it stores the order in memory and emits an `INFO` event.
 - `GET /api/orders/{id}` returns the stored order or 404.
 - `POST /api/payments` returns success and an `INFO` event normally. When payment failure is active, it emits two payment errors and returns 500.
 
@@ -43,19 +43,17 @@ Spring injects `TelemetryService` through the constructor. Constructor injection
 - `POST /demo/scenarios/payment-failure` turns on a payment flag and invokes the payment failure behavior.
 - `POST /demo/scenarios/downstream-slow` emits a start warning, sleeps for a configured delay capped at three seconds, and emits two timeout errors if the delay exceeds the threshold. It then returns 504 or success.
 
-**Shared storage scenario**
+**Rollout decision: global versus canary**
 
-- `POST /demo/scenarios/storage-degradation` turns on the storage flag and creates six synthetic operation records. Component labels cycle through `orders-api`, `inventory-api`, and `checkout-api`. These labels describe simulated callers in event attributes; they are not actual independent services.
-- Each event includes the shared dependency name, component, operation number, latency, and `simulated=true` attribute. Each operation gets a separate trace ID because it represents a separate request.
-- If latency is greater than the configured timeout threshold, it emits `ERROR` with `StorageDependencyException`. If latency is elevated but under threshold, it emits `WARN`; otherwise it emits `INFO`.
-- Default latencies with a 1000 ms threshold are 900, 1450, 2300, 260, 1750, and 2100 ms. They intentionally yield a warning, a quick success, and four errors. The endpoint returns 503 to represent degraded service.
-- `storageUnavailable()` handles order requests while the flag is active. It emits an error with the same service/scenario/exception grouping fields and returns 503.
-- `POST /demo/scenarios/storage-recovered` clears the storage flag and emits an informational recovery event. The logs and incident are retained for review. There is no incident-close state in this MVP.
+- `POST /demo/scenarios/unsafe-global-rollout` applies a simulated bad storage-agent update to all six cells. Each cell emits two failed health checks; all cells become unhealthy and orders return 503.
+- `POST /demo/scenarios/safe-progressive-rollout` updates one canary cell. Its two health checks fail, so the rollout stops before updating the other five cells. Orders still work with reduced capacity.
+- Both paths use one `AtomicInteger` to count unhealthy cells rather than six fake service objects. Their errors have matching scenario and exception values, so OpsPilot groups them into incidents.
+- `POST /demo/scenarios/storage-recovered` resets the count and emits an informational event. Logs and incidents remain available for review.
 - `POST /demo/scenarios/reset` clears all failure flags, but does not delete orders, logs, or incidents.
 
 **Why use a controlled simulation?**
 
-It makes the behavior repeatable for a demo without requiring a real cloud storage outage. It lets you show how observable application symptoms flow into incident detection. It does not reproduce Azure's host agent, storage cluster, multi-region behavior, or recovery procedure.
+This makes the deployment decision repeatable without a real cloud system. The lesson is blast-radius control: a health gate stops the rollout after the canary fails. It does not reproduce Azure's host agent or prove that a real incident would have been prevented.
 
 ### `src/main/java/com/opspilot/demo/TelemetryService.java` — event creation and send
 
@@ -86,21 +84,22 @@ This uses a multi-stage build. The Maven/Temurin build stage compiles and packag
 
 ### `src/test/java/com/opspilot/demo/CommerceControllerTest.java`
 
-`@SpringBootTest` starts the Spring application context for the test. `@AutoConfigureMockMvc` supplies `MockMvc`, which sends in-process requests through Spring's routing and controller code without opening a real network port. `@Autowired` asks Spring to provide that test client; `@Test` marks each JUnit test method. The tests cover health, normal order creation, database timeout/reset, payment failure/reset, downstream timeout, and the shared-storage degradation → failed order → recovery → successful order sequence. Passing controller tests does not prove asynchronous forwarding to FastAPI or the Docker end-to-end flow.
+`@SpringBootTest` starts the Spring application context for the test. `@AutoConfigureMockMvc` supplies `MockMvc`, which sends in-process requests through Spring's routing and controller code without opening a real network port. `@Autowired` asks Spring to provide that test client; `@Test` marks each JUnit test method. The tests cover health, normal order creation, existing failure scenarios, global-rollout impact, and canary-gate recovery. Passing controller tests does not prove asynchronous forwarding to FastAPI or the Docker end-to-end flow.
 
 ## Endpoints at a glance
 
 | Method | Route | Expected behavior |
 |---|---|---|
 | GET | `/api/health` | App health response |
-| POST | `/api/orders` | Create an in-memory order, unless a database/storage failure flag is active |
+| POST | `/api/orders` | Create an in-memory order, unless the database scenario is active or all storage cells are unhealthy |
 | GET | `/api/orders/{id}` | Read an in-memory order |
 | POST | `/api/payments` | Simulated payment success/failure |
 | POST | `/demo/scenarios/database-timeout` | Activate connection timeout simulation |
 | POST | `/demo/scenarios/payment-failure` | Activate payment failure simulation |
 | POST | `/demo/scenarios/downstream-slow` | Simulate dependency latency |
-| POST | `/demo/scenarios/storage-degradation` | Emit synthetic shared storage symptoms and activate order failure |
-| POST | `/demo/scenarios/storage-recovered` | Restore simulated storage behavior |
+| POST | `/demo/scenarios/unsafe-global-rollout` | Apply the simulated bad update to every cell |
+| POST | `/demo/scenarios/safe-progressive-rollout` | Fail the canary health checks and halt the update |
+| POST | `/demo/scenarios/storage-recovered` | Restore all simulated storage cells |
 | POST | `/demo/scenarios/reset` | Clear all scenario flags |
 
 ## Run locally

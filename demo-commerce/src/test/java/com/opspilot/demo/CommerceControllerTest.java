@@ -2,6 +2,7 @@ package com.opspilot.demo;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
@@ -45,11 +46,19 @@ class CommerceControllerTest {
     }
 
     @Test
-    void sharedStorageDegradationAndRecovery() throws Exception {
+    void globalRolloutAndCanaryHealthGate() throws Exception {
         mvc.perform(post("/demo/scenarios/reset")).andExpect(status().isOk());
-        mvc.perform(post("/demo/scenarios/storage-degradation"))
-                .andExpect(status().isServiceUnavailable());
+        mvc.perform(post("/demo/scenarios/unsafe-global-rollout"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.affected_cells").value(6))
+                .andExpect(jsonPath("$.healthy_cells").value(0));
         mvc.perform(post("/api/orders")).andExpect(status().isServiceUnavailable());
+        mvc.perform(post("/demo/scenarios/reset")).andExpect(status().isOk());
+        mvc.perform(post("/demo/scenarios/safe-progressive-rollout"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.affected_cells").value(1))
+                .andExpect(jsonPath("$.healthy_cells").value(5));
+        mvc.perform(post("/api/orders")).andExpect(status().isOk());
         mvc.perform(post("/demo/scenarios/storage-recovered")).andExpect(status().isOk());
         mvc.perform(post("/api/orders")).andExpect(status().isOk());
     }
