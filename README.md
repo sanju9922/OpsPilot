@@ -35,7 +35,24 @@ For a full file-by-file explanation, start with the [backend code guide](backend
 
 ## Shared-storage outage-inspired demo
 
-This project includes a local scenario inspired by the **symptoms** in [Microsoft's December 2026 Azure Storage incident review](https://azure.status.microsoft/en-us/status/history/?trackingId=YG6T-SK8): some dependency requests failed or became slow, and applications that depended on that storage experienced impact. The demo does not connect to Azure or reproduce its Host Agent, storage clusters, regions, or recovery process.
+### The Microsoft outage that inspired the scenario
+
+Microsoft's preliminary review describes an Azure Storage incident that began on **December 13, 2026** and was fully mitigated by **December 14**. A latent defect in the per-server Host Agent was triggered by an authorized internal security scan. When the agent stopped, the platform took affected servers offline as a data-protection measure, so some storage requests failed or became unavailable. Dependent Azure services were also affected. Microsoft reported no data durability risk. Its response included pausing deployments, validating a recovery procedure on a small set of servers, and then restoring affected servers in controlled batches. See [Microsoft's preliminary incident review](https://azure.status.microsoft/en-us/status/history/?trackingId=YG6T-SK8) for its timeline, impact, findings, and remediation actions.
+
+The outage is the **inspiration and context**, not something OpsPilot ingests or reproduces. This project includes a local scenario for similar application-level symptoms: a shared dependency becomes slow or unavailable, and dependent operations emit errors. The demo does not connect to Azure or reproduce its Host Agent, security scan, storage clusters, regions, or recovery process.
+
+### How the project relates to that outage
+
+| Microsoft incident | OpsPilot demonstration |
+|---|---|
+| A storage infrastructure component stopped serving some requests. | DemoCommerce emits synthetic storage-operation events with latency, success, and failure outcomes. |
+| Other services depending on the affected storage saw impact. | Events are labeled with simulated `orders-api`, `inventory-api`, and `checkout-api` components. These are attributes in one demo service, not three deployed services. |
+| Microsoft monitoring raised alerts and responders used a validated recovery procedure. | OpsPilot groups repeated application errors and gathers logs for investigation. It does not page responders or perform infrastructure recovery. |
+| Microsoft paused deployments, then restored servers in controlled batches. | The dashboard's recovery control clears a local in-memory failure flag. It does not perform a cloud recovery or close the stored incident. |
+
+The demo demonstrates how application-level telemetry can help identify and investigate symptoms. It does **not** prove that OpsPilot would have detected the real Azure incident earlier or prevented it. The incident report says Microsoft's own monitoring alerted five minutes after reported customer impact began; OpsPilot only sees events that an application emits and successfully forwards.
+
+### Run the demonstration
 
 To showcase the flow:
 

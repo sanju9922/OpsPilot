@@ -57,9 +57,15 @@ Take the database-timeout demo:
 
 The scenario's HTTP 503 response is the simulated business failure. The incident is a separate backend record created from the received error events. If event forwarding fails, the demo response can still happen while OpsPilot misses some or all of the events; forwarding is best effort.
 
-The dashboard also has a **shared storage degradation** scenario inspired by the symptoms in [Microsoft's December 2026 Azure Storage incident review](https://azure.status.microsoft/en-us/status/history/?trackingId=YG6T-SK8). It emits mixed success and failure events for simulated order, inventory, and checkout components, all labeled as using one shared storage dependency. While the flag is active, order creation fails. The recovery control clears that flag and emits a recovery event; historical logs and the incident remain available. This demonstrates app-level symptom detection only. It does not reproduce Azure internals or prove the project would have detected that real incident sooner.
+## 4. Recent Microsoft outage and its relationship to OpsPilot
 
-## 4. Why the project is split this way
+Microsoft's [preliminary incident review for Azure Storage](https://azure.status.microsoft/en-us/status/history/?trackingId=YG6T-SK8) describes an incident that began on December 13, 2026, and was fully mitigated on December 14. Microsoft reported that an authorized internal security scan triggered a latent defect in the server Host Agent. When the agent stopped, affected servers were taken offline to protect customer data, which made some storage requests fail or become unavailable. Dependent Azure services were also affected; Microsoft reported no data durability risk.
+
+Microsoft's response included pausing deployments, validating a recovery procedure on a small set of servers, and restoring affected servers in controlled batches. The review also describes progressive rollout of future scans, improved recovery automation, and a permanent Host Agent fix as follow-up actions.
+
+OpsPilot uses the incident as context for a **synthetic application-level scenario**. DemoCommerce emits storage latency and error events for labeled application components. OpsPilot groups repeated errors and retrieves evidence. The project does not model the Host Agent defect, security scan, Azure regions or storage clusters, Microsoft's alerting, or its recovery procedure. The review says Microsoft's monitoring raised its first storage alert five minutes after reported customer impact began. This demo cannot claim earlier detection: OpsPilot only sees application events after they are emitted and successfully forwarded.
+
+## 5. Why the project is split this way
 
 - **DemoCommerce is the event source.** It makes the operational signal concrete and independent from the analysis code.
 - **FastAPI is the ingestion and investigation service.** It owns validation, persistence, grouping, queries, and report orchestration.
@@ -69,7 +75,7 @@ The dashboard also has a **shared storage degradation** scenario inspired by the
 - **AI is an optional provider.** It is downstream of evidence retrieval, and a non-AI fallback keeps the core flow available offline.
 - **Docker Compose makes the local environment repeatable.** It starts two services with known addresses and persistent SQLite storage.
 
-## 5. Code walkthrough
+## 6. Code walkthrough
 
 ### `demo-commerce/src/main/java/com/opspilot/demo/DemoCommerceApplication.java`
 
@@ -207,7 +213,7 @@ The dashboard also has a **shared storage degradation** scenario inspired by the
 - Java tests exercise the commerce endpoints and simulation behavior.
 - Tests provide repeatability for the behavior they cover. They do not automatically prove the full Docker-to-dashboard network flow, Gemini invocation, production reliability, or guaranteed event delivery.
 
-## 6. Engineering principles you can honestly claim
+## 7. Engineering principles you can honestly claim
 
 - **Separation of concerns:** scenario behavior, telemetry sending, API/storage, and report providers are separate modules.
 - **Dependency injection:** Spring supplies `TelemetryService` and configuration to the controller.
@@ -223,7 +229,7 @@ The dashboard also has a **shared storage degradation** scenario inspired by the
 
 Be clear about the limits of each claim. For example, best-effort forwarding is not reliable delivery, and a timeout on a thread-pool future does not cancel its work.
 
-## 7. Limitations and improvements to discuss
+## 8. Limitations and improvements to discuss
 
 These are useful interview discussion points because they show engineering judgment:
 
@@ -237,7 +243,7 @@ These are useful interview discussion points because they show engineering judgm
 - **Testing:** add end-to-end Compose checks and test behavior under network failures, duplicate delivery, malformed provider responses, and concurrent ingestion.
 - **UI/API security:** the demo dashboard and scenario routes are unauthenticated, so keep the application local and do not expose it publicly as-is.
 
-## 8. Common project questions
+## 9. Common project questions
 
 **Is OpsPilot a static analyzer?**  
 No. DemoCommerce runs scenario endpoints that emit runtime events. The backend detects repeated errors in those received events. It does not inspect source code.
@@ -257,11 +263,11 @@ DemoCommerce logs a forwarding warning when the asynchronous request fails, but 
 **What would you improve first for production?**  
 I would start with authentication and secret management, durable telemetry delivery, a production database and migrations, and end-to-end tests. Then I would strengthen incident lifecycle and observability.
 
-## 9. Short project explanation
+## 10. Short project explanation
 
 > “I built OpsPilot as a local incident-investigation MVP with two services. DemoCommerce is a Spring Boot application that simulates a few controlled runtime failures and emits structured logs with trace IDs. The FastAPI backend authenticates and validates those events, stores them in SQLite, and groups repeated errors by service, scenario, and exception within a configurable time window. When I investigate an incident, the backend gathers a fixed set of related evidence and records each step. It then returns an evidence-linked report using Gemini if configured, or a rule-based fallback. I kept detection deterministic and AI optional so the incident signal is inspectable and the demo can run offline. The main production gaps are guaranteed event delivery, user authentication, and a more scalable persistent store.”
 
-## 10. How to read the code
+## 11. How to read the code
 
 1. Memorize the one-minute explanation and the incident request story.
 2. Learn the terms in section 1, especially telemetry, trace ID, ingestion, incident rule, evidence, fallback, and best effort.
