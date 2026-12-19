@@ -9,6 +9,9 @@ DemoCommerce is a small simulated commerce application, not a production service
 - **Database timeout** sets an in-memory failure flag and emits three `ERROR` events for a simulated connection-acquisition timeout. It returns HTTP 503. While the flag is set, later order creation also fails. Reset clears the flag.
 - **Payment failure** sets a flag, emits two payment-processing `ERROR` events, and returns HTTP 500. Reset clears the flag.
 - **Downstream slow** emits a warning, waits for the configured delay, then emits two timeout `ERROR` events and returns HTTP 504 when the delay exceeds the configured threshold.
+- **Shared storage degradation** is an Azure-outage-inspired local simulation. It emits a mix of successful and slow/failed operations for labeled `orders-api`, `inventory-api`, and `checkout-api` components, all dependent on a simulated shared-storage service. The errors share a scenario and exception type so OpsPilot groups them into an incident. While degradation is active, new order requests fail. **Restore simulated storage** clears the failure flag and emits a recovery event; it leaves the logs and incident available for review.
+
+The shared-storage scenario represents application-level symptoms such as intermittent dependency failures and increased latency. It does not connect to Azure, implement cloud storage, reproduce Azure's Host Agent behavior, or model a real multi-region outage. It is useful for demonstrating how application telemetry can surface dependency symptoms, not for claiming OpsPilot would have prevented or detected the real Azure incident earlier.
 
 These routes simulate runtime incidents; OpsPilot is **not** analyzing source code or using a static analyzer to decide that an issue exists. The backend decides an incident exists from ingested log data: by default, when at least two `ERROR` events match the same service, scenario, and exception type within a rolling ten-minute window. The threshold and window can be configured with `OPSPILOT_ERROR_THRESHOLD` and `OPSPILOT_INCIDENT_WINDOW_MINUTES`. Repeated events update one incident record rather than creating a separate incident for each event. Trace IDs are retained to connect related events.
 
@@ -28,6 +31,22 @@ In short: **the demo service deliberately produces representative runtime failur
 
 See [architecture](docs/ARCHITECTURE.md), [agent workflow](docs/AGENT_WORKFLOW.md), [deployment](docs/DEPLOYMENT.md), and [testing](docs/TESTING.md).
 
+For a full file-by-file explanation, start with the [backend code guide](backend/README.md) and [DemoCommerce code guide](demo-commerce/README.md). The [interview study guide](docs/INTERVIEW_GUIDE.md) covers vocabulary, the end-to-end story, design rationale, limitations, and sample interview answers.
+
+## Shared-storage outage-inspired demo
+
+This project includes a local scenario inspired by the **symptoms** in [Microsoft's December 2026 Azure Storage incident review](https://azure.status.microsoft/en-us/status/history/?trackingId=YG6T-SK8): some dependency requests failed or became slow, and applications that depended on that storage experienced impact. The demo does not connect to Azure or reproduce its Host Agent, storage clusters, regions, or recovery process.
+
+To showcase the flow:
+
+1. Choose **Reset all scenarios**.
+2. Choose **Trigger shared storage degradation**. DemoCommerce emits six synthetic storage operations across `orders-api`, `inventory-api`, and `checkout-api` component labels. At default settings, they generate one warning, one success, and four errors.
+3. Choose **Try order during degradation**. The active in-memory failure flag makes the order request return 503 and emits another related error.
+4. Refresh the incidents and investigate the shared-storage incident. Expand tool steps to review log evidence, component labels, latencies, and trace IDs.
+5. Choose **Restore simulated storage**, then **Try order after recovery**. The order succeeds again; the earlier events and incident remain available for review.
+
+The three component names are labels in synthetic telemetry, not separate running services. The scenario demonstrates application-level symptom detection and investigation; it does not prove OpsPilot would have prevented or detected the real Azure incident earlier.
+
 Prerequisites: Docker Compose, or Java 17+, Maven, and Python 3.11+ for separate runs. Python 3.13 works with the included dependencies.
 
 ```sh
@@ -36,7 +55,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open http://localhost:8000. Trigger **database timeout**, wait briefly for forwarding, then investigate the detected incident. The demo endpoint responds 503 by design. Payment failure returns 500; downstream slow emits a warning and timeout. Reset clears scenario flags. Demo routes are local simulation controls.
+Open http://localhost:8000 and follow the shared-storage demo sequence above. Events are forwarded asynchronously, so wait briefly before refreshing the incident and log lists. Demo routes are local simulation controls.
 
 For independent processes, install `backend/requirements.txt`, run `uvicorn app.main:app --app-dir backend --port 8000` with `OPSPILOT_INGESTION_API_KEY`, then in `demo-commerce` run `mvn spring-boot:run` with the same API key and `OPSPILOT_INGESTION_URL=http://localhost:8000/api/v1/logs`.
 

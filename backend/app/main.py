@@ -237,9 +237,19 @@ def demo_proxy(scenario: str):
     import urllib.request
     import urllib.error
     target = os.getenv("DEMO_COMMERCE_URL", "http://localhost:8080")
-    if scenario not in {"database-timeout", "payment-failure", "downstream-slow", "reset"}: raise HTTPException(404, "Unknown demo scenario")
+    demo_routes = {
+        "database-timeout": "/demo/scenarios/database-timeout",
+        "payment-failure": "/demo/scenarios/payment-failure",
+        "downstream-slow": "/demo/scenarios/downstream-slow",
+        "storage-degradation": "/demo/scenarios/storage-degradation",
+        "storage-recovered": "/demo/scenarios/storage-recovered",
+        "reset": "/demo/scenarios/reset",
+        "order-attempt": "/api/orders",
+    }
+    route = demo_routes.get(scenario)
+    if not route: raise HTTPException(404, "Unknown demo scenario")
     try:
-        req = urllib.request.Request(f"{target}/demo/scenarios/{scenario}", method="POST")
+        req = urllib.request.Request(f"{target}{route}", method="POST")
         with urllib.request.urlopen(req, timeout=5) as response: return {"status_code": response.status, "response": json.loads(response.read() or b"{}")}
     except urllib.error.HTTPError as response:
         try: body = json.loads(response.read() or b"{}")
