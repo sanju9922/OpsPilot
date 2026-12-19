@@ -30,6 +30,8 @@ This is the main backend file. It defines the request schema, SQLite access, eve
 
 Pydantic validates incoming JSON before it reaches the database. Timestamp, service name, severity, message, and trace ID are required. Scenario defaults to `normal`, exception type is optional, and attributes is a flexible dictionary. Length constraints limit untrusted field sizes. The severity validator converts input to uppercase and rejects values outside the supported set.
 
+The annotations have distinct jobs: `BaseModel` tells Pydantic that this class is a request/data model; `Field` declares defaults and constraints; `@field_validator` attaches validation to one field; and `@classmethod` lets the validator receive the class in the supported Pydantic style.
+
 **Database — `connect()` and `init_db()`**
 
 `connect()` creates the parent directory if needed, opens SQLite, returns named-column rows, commits when the block succeeds, rolls back on an exception, and always closes the connection. `init_db()` creates five tables if absent:
@@ -80,10 +82,12 @@ This is a deterministic threshold detector. It is not anomaly detection, a stati
 | `GET /api/v1/incidents/{id}` | Return an incident and trace-related evidence. |
 | `POST /api/v1/incidents/{id}/investigate` | Run and persist an investigation. |
 | `GET /api/v1/investigations/{id}` | Return a saved report and investigation steps. |
-| `GET /api/v1/demo/{scenario}` | Proxy an allowlisted local scenario/order action to DemoCommerce. |
+| `POST /api/v1/demo/{scenario}` | Proxy an allowlisted local scenario/order action to DemoCommerce. |
 | `GET /api/v1/overview` | Return dashboard summary counts. |
 
-The demo proxy uses an explicit mapping from accepted names to known DemoCommerce paths; it does not accept an arbitrary URL from the caller. It translates a DemoCommerce HTTP error into a normal JSON response containing the original status code. The route currently uses GET for dashboard actions even though those actions change demo state; using POST for those controls would better follow HTTP semantics.
+The demo proxy uses an explicit mapping from accepted names to known DemoCommerce paths; it does not accept an arbitrary URL from the caller. It translates a DemoCommerce HTTP error into a normal JSON response containing the original status code. The dashboard calls it with POST because scenario controls change state; POST communicates that side effect more accurately than GET.
+
+FastAPI's `@app.get()` and `@app.post()` decorators register functions as routes and select the HTTP method. The method matters: GET is for reading; POST is used for ingestion, investigation creation, and state-changing demo controls. `Header` binds a request header to the ingestion-key parameter, `Query` applies bounds to a query parameter, and `Body(max_length=100)` caps batch size. FastAPI uses these declarations for validation and generated API documentation. The startup decorator initializes the database before requests are handled.
 
 ### `app/providers.py` — report strategies
 

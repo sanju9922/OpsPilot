@@ -1,19 +1,24 @@
 services:
+  # Synthetic business service: produces events and exposes local scenario controls.
   demo-commerce:
     build: ./demo-commerce
-    ports: ["8080:8080"]
+    ports:
+      - "8080:8080"
     environment:
       OPSPILOT_INGESTION_URL: http://opspilot-backend:8000/api/v1/logs
       OPSPILOT_INGESTION_API_KEY: ${OPSPILOT_INGESTION_API_KEY:?Set OPSPILOT_INGESTION_API_KEY in .env}
+  # Analysis service: accepts events, stores them, and serves both API and dashboard.
   opspilot-backend:
     build: ./backend
-    ports: ["8000:8000"]
+    ports:
+      - "8000:8000"
     environment:
       OPSPILOT_INGESTION_API_KEY: ${OPSPILOT_INGESTION_API_KEY:?Set OPSPILOT_INGESTION_API_KEY in .env}
       OPSPILOT_DB_PATH: /data/opspilot.db
       DEMO_COMMERCE_URL: http://demo-commerce:8080
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
-    volumes: ["opspilot-data:/data"]
+    volumes:
+      - "opspilot-data:/data"
 volumes:
   opspilot-data:

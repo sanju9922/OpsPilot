@@ -20,13 +20,15 @@ The service responds to the simulated business request independently of telemetr
 
 ### `src/main/java/com/opspilot/demo/DemoCommerceApplication.java` — application startup
 
-- `@SpringBootApplication` enables Spring Boot configuration and component discovery for this package.
-- `@EnableAsync` enables Spring async support for the application. The telemetry sender also directly uses Java `HttpClient.sendAsync()`.
+- `@SpringBootApplication` combines Spring Boot configuration, auto-configuration, and component scanning. It lets Spring discover the controller and telemetry service and configures the embedded web server.
+- Telemetry forwarding uses Java's `HttpClient.sendAsync()`, which is asynchronous without Spring's `@Async` support. The app does not need `@EnableAsync` for this client.
 - `main()` invokes `SpringApplication.run`, which creates the Spring application context and starts the embedded HTTP server.
 
 ### `src/main/java/com/opspilot/demo/CommerceController.java` — business and simulation routes
 
-`@RestController` exposes Java methods as HTTP endpoints and serializes returned objects to JSON. Spring injects `TelemetryService` and the configured demo delay/timeout values through the constructor. The order map is a concurrent in-memory store. The scenario flags are `AtomicBoolean`s so reads and writes are safe across request threads; they reset when the process restarts.
+`@RestController` tells Spring to treat this class as an HTTP controller whose returned values are written to the response (as JSON for these maps). `@GetMapping` binds a method to a read-style GET route; `@PostMapping` binds a method to a POST action. `@PathVariable` takes the `{id}` part of a URL and passes it to `getOrder()`.
+
+Spring injects `TelemetryService` through the constructor. Constructor injection makes the dependency explicit and easier to replace in tests. `@Value` injects configuration values for the demo delay and timeout threshold; the values after `:` are defaults. The order map is a concurrent in-memory store. The scenario flags are `AtomicBoolean`s so reads and writes are safe across request threads; they reset when the process restarts.
 
 **Normal routes**
 
@@ -57,12 +59,12 @@ It makes the behavior repeatable for a demo without requiring a real cloud stora
 
 ### `src/main/java/com/opspilot/demo/TelemetryService.java` — event creation and send
 
-- `@Service` registers this class with Spring's dependency injection container.
+- `@Service` registers this class as a Spring-managed business service so Spring can inject it into the controller.
 - Constructor parameters receive the JSON `ObjectMapper`, ingestion URL, and shared API key. The URL/key come from configuration, rather than being hard-coded.
 - A Java `HttpClient` is configured with a one-second connection timeout.
 - `emit()` creates an event map with timestamp, service name, severity, message, trace ID, scenario, exception type, and attributes.
 - It writes the serialized event to the Java application's local logs at an appropriate severity.
-- It calls `forward()` and returns a locally created ID. That local ID is not sent to the backend; the backend assigns a separate SQLite event ID.
+- It calls `forward()` without waiting for delivery. The backend assigns the event ID used for SQLite storage and investigation evidence.
 - `forward()` skips a blank URL, serializes JSON, sets the JSON content type and `X-Opspilot-Api-Key`, and sends the request with `sendAsync()` and a two-second request timeout.
 - Completion callbacks log non-2xx responses or network errors. There is no retry policy, durable queue, or outbox, so delivery is best effort.
 
@@ -84,7 +86,7 @@ This uses a multi-stage build. The Maven/Temurin build stage compiles and packag
 
 ### `src/test/java/com/opspilot/demo/CommerceControllerTest.java`
 
-Spring Boot starts an application context and `MockMvc` sends in-process HTTP requests. The tests cover health, normal order creation, database timeout/reset, payment failure/reset, and downstream timeout. The shared-storage scenario does not yet have a dedicated automated test. Passing unit/controller tests would not prove asynchronous forwarding to FastAPI or the Docker end-to-end flow.
+`@SpringBootTest` starts the Spring application context for the test. `@AutoConfigureMockMvc` supplies `MockMvc`, which sends in-process requests through Spring's routing and controller code without opening a real network port. `@Autowired` asks Spring to provide that test client; `@Test` marks each JUnit test method. The tests cover health, normal order creation, database timeout/reset, payment failure/reset, downstream timeout, and the shared-storage degradation → failed order → recovery → successful order sequence. Passing controller tests does not prove asynchronous forwarding to FastAPI or the Docker end-to-end flow.
 
 ## Endpoints at a glance
 

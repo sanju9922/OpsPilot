@@ -80,7 +80,7 @@ OpsPilot uses the incident as context for a **synthetic application-level scenar
 ### `demo-commerce/src/main/java/com/opspilot/demo/DemoCommerceApplication.java`
 
 - `@SpringBootApplication` tells Spring Boot to configure the app and discover its components from this package.
-- `@EnableAsync` enables Spring's asynchronous execution support. The telemetry sender itself uses Java's `HttpClient.sendAsync`, which also explicitly makes the forwarding request asynchronous.
+- Telemetry forwarding uses Java's `HttpClient.sendAsync`, so it does not block the business request while waiting for the backend. Spring's `@EnableAsync` is not needed for this JDK client and has been omitted.
 - `main()` delegates startup to Spring Boot. This creates the application context and starts the embedded web server.
 
 ### `CommerceController.java`: the simulated application
@@ -110,9 +110,9 @@ OpsPilot uses the incident as context for a **synthetic application-level scenar
 - `ObjectMapper` serializes the Java map into JSON.
 - `ingestionUrl` and `apiKey` are injected from configuration, so deployment settings do not need to be hard-coded in Java.
 - The `HttpClient` uses a one-second connection timeout.
-- `emit()` creates a local event ID, then fills a map with timestamp, service name, severity, message, trace ID, scenario, exception, and attributes.
+- `emit()` fills a map with timestamp, service name, severity, message, trace ID, scenario, exception, and attributes.
 - It serializes the event for local application logging. Severity selects `log.error`, `log.warn`, or `log.info`.
-- It then calls `forward(event)` and returns its event ID. The ID returned by the Java method is not included in the posted payload and is not the SQLite ID; the backend creates its own database ID.
+- It then calls `forward(event)` without waiting for delivery. The backend assigns the stored event ID used by later investigation evidence.
 - `forward()` skips sending if the URL is blank. Otherwise it serializes the event and builds a POST request with JSON content type and `X-Opspilot-Api-Key` header.
 - `sendAsync()` avoids waiting for the backend response before returning to the business handler. Completion handlers log non-success status codes and network errors.
 - The request has a two-second timeout. There is no retry queue or durable outbox, so a backend outage can lose telemetry.
@@ -182,7 +182,7 @@ OpsPilot uses the incident as context for a **synthetic application-level scenar
 - `GET /api/v1/incidents` lists incidents; `GET /api/v1/incidents/{id}` returns one incident and its evidence.
 - `POST /api/v1/incidents/{id}/investigate` starts a synchronous investigation request.
 - `GET /api/v1/investigations/{id}` returns the stored report and steps.
-- `GET /api/v1/demo/{scenario}` is a proxy for one of the allowed scenario names. It translates a DemoCommerce HTTP error into a JSON response and returns 503 when that service cannot be reached.
+- `POST /api/v1/demo/{scenario}` is a proxy for one of the allowed scenario names. POST is used because these controls change scenario state. The route translates a DemoCommerce HTTP error into a JSON response and returns 503 when that service cannot be reached.
 - `GET /api/v1/overview` returns aggregate counts for the dashboard.
 
 ### `backend/app/providers.py`: optional report implementations
