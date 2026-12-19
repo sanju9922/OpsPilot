@@ -135,4 +135,4 @@ From the repository root, configure `.env` from `.env.example`, set a private no
 docker compose up --build
 ```
 
-Open `http://localhost:8000`, reset scenarios, trigger shared storage degradation, try an order while degraded, investigate, restore the simulation, and try an order again. See the root [README](../README.md) for the full demo sequence and the [interview guide](../docs/INTERVIEW_GUIDE.md) for a spoken explanation.
+Open `http://localhost:8000`, reset scenarios, trigger shared storage degradation, try an order while degraded, investigate, restore the simulation, and try an order again. See the root [README](../README.md) for the full demo sequence and the [project/code walkthrough](../docs/CODE_WALKTHROUGH.md) for the architecture, terminology, and explanation of the end-to-end flow.

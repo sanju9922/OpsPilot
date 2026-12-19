@@ -1,4 +1,4 @@
-# OpsPilot Interview Study Guide
+# OpsPilot Project and Code Walkthrough
 
 This guide explains the project in simple terms, then walks through the vocabulary, architecture, and code behavior. Read the vocabulary and end-to-end flow first. After that, use the file walkthroughs to connect each design choice to the code.
 
@@ -237,7 +237,7 @@ These are useful interview discussion points because they show engineering judgm
 - **Testing:** add end-to-end Compose checks and test behavior under network failures, duplicate delivery, malformed provider responses, and concurrent ingestion.
 - **UI/API security:** the demo dashboard and scenario routes are unauthenticated, so keep the application local and do not expose it publicly as-is.
 
-## 8. Interview questions and simple answers
+## 8. Common project questions
 
 **Is OpsPilot a static analyzer?**  
 No. DemoCommerce runs scenario endpoints that emit runtime events. The backend detects repeated errors in those received events. It does not inspect source code.
@@ -257,11 +257,11 @@ DemoCommerce logs a forwarding warning when the asynchronous request fails, but 
 **What would you improve first for production?**  
 I would start with authentication and secret management, durable telemetry delivery, a production database and migrations, and end-to-end tests. Then I would strengthen incident lifecycle and observability.
 
-## 9. A polished short walkthrough to say aloud
+## 9. Short project explanation
 
 > “I built OpsPilot as a local incident-investigation MVP with two services. DemoCommerce is a Spring Boot application that simulates a few controlled runtime failures and emits structured logs with trace IDs. The FastAPI backend authenticates and validates those events, stores them in SQLite, and groups repeated errors by service, scenario, and exception within a configurable time window. When I investigate an incident, the backend gathers a fixed set of related evidence and records each step. It then returns an evidence-linked report using Gemini if configured, or a rule-based fallback. I kept detection deterministic and AI optional so the incident signal is inspectable and the demo can run offline. The main production gaps are guaranteed event delivery, user authentication, and a more scalable persistent store.”
 
-## 10. Suggested study order
+## 10. How to read the code
 
 1. Memorize the one-minute explanation and the incident request story.
 2. Learn the terms in section 1, especially telemetry, trace ID, ingestion, incident rule, evidence, fallback, and best effort.

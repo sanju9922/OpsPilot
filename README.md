@@ -31,7 +31,7 @@ In short: **the demo service deliberately produces representative runtime failur
 
 See [architecture](docs/ARCHITECTURE.md), [agent workflow](docs/AGENT_WORKFLOW.md), [deployment](docs/DEPLOYMENT.md), and [testing](docs/TESTING.md).
 
-For a full file-by-file explanation, start with the [backend code guide](backend/README.md) and [DemoCommerce code guide](demo-commerce/README.md). The [interview study guide](docs/INTERVIEW_GUIDE.md) covers vocabulary, the end-to-end story, design rationale, limitations, and sample interview answers.
+For a full file-by-file explanation, start with the [backend code guide](backend/README.md) and [DemoCommerce code guide](demo-commerce/README.md). The [project and code walkthrough](docs/CODE_WALKTHROUGH.md) covers vocabulary, the end-to-end story, design rationale, limitations, and common project questions.
 
 ## Shared-storage outage-inspired demo
 
